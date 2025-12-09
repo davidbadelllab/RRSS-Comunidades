@@ -9,10 +9,75 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Jetstream\HasProfilePhoto;
 use Laravel\Sanctum\HasApiTokens;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Foundation\Auth\Access\Authorizable;
+use Illuminate\Contracts\Auth\Access\Authorizable as AuthorizableContract;
 
-class User extends Authenticatable
+class User extends Authenticatable implements AuthorizableContract
 {
     use HasApiTokens;
+    use Authorizable;
+    use HasFactory;
+    use HasProfilePhoto;
+    use Notifiable;
+    use TwoFactorAuthenticatable;
+
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class);
+    }
+
+    public function hasRole($role): bool
+    {
+        if (is_string($role)) {
+            return $this->roles->contains('slug', $role);
+        }
+        return !! $role->intersect($this->roles)->count();
+    }
+
+    public function assignRole($role): void
+    {
+        if (is_string($role)) {
+            $role = Role::where('slug', $role)->firstOrFail();
+        }
+        $this->roles()->syncWithoutDetaching($role);
+    }
+
+    public function removeRole($role): void
+    {
+        if (is_string($role)) {
+            $role = Role::where('slug', $role)->firstOrFail();
+        }
+        $this->roles()->detach($role);
+    }
+
+    public function communities()
+    {
+        return $this->belongsToMany(Community::class)
+                    ->withPivot('is_admin')
+                    ->withTimestamps();
+    }
+
+    public function ownedCommunities()
+    {
+        return $this->hasMany(Community::class, 'owner_id');
+    }
+
+    public function joinedCommunities(): BelongsToMany
+    {
+        return $this->belongsToMany(Community::class)
+                    ->select('communities.*')
+                    ->wherePivot('is_admin', false)
+                    ->withTimestamps();
+    }
+
+    public function adminCommunities(): BelongsToMany
+    {
+        return $this->belongsToMany(Community::class)
+                    ->select('communities.*')
+                    ->wherePivot('is_admin', true)
+                    ->withTimestamps();
+    }
 
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory;
@@ -29,6 +94,7 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'community_id',
     ];
 
     /**
